@@ -141,6 +141,9 @@ ov_ov7251:
 ov_og01a1b:
 	$(call MAKE_SENSOR, ${@})
 
+ov_ox08d10:
+	$(call MAKE_SENSOR, ${@})
+
 ov_ov9282:
 	$(call MAKE_SENSOR, ${@})
 

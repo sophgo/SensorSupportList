@@ -335,6 +335,7 @@ CVI_S32 cvi_sns_getsize(CVI_U32 dev_num, SENSOR_CFG_S *sensor_cfg)
 	case OV_OS08B10_MIPI_8M_30FPS_10BIT:
 	case OV_OS08B10_MIPI_8M_30FPS_10BIT_WDR2TO1:
 	case OV_OV48B2Q_PDAF_MIPI_8M_30FPS_10BIT:
+	case OV_OX08D10_MIPI_8M_30FPS_10BIT:
 	case SMS_SC831HAI_MASTER_MIPI_8M_30FPS_10BIT:
 	case SMS_SC831HAI_SLAVE_MIPI_8M_30FPS_10BIT:
 	case SONY_IMX334_MIPI_8M_30FPS_12BIT:
@@ -438,6 +439,7 @@ static CVI_S32 cvi_sns_getbayerformat(CVI_U32 dev_num, SENSOR_CFG_S *sensor_cfg)
 
 	switch (sns_ini_cfg->enSnsType[dev_num]) {
 	case SMS_SC4336_MIPI_4M_30FPS_10BIT:
+	case OV_OX08D10_MIPI_8M_30FPS_10BIT:	/* vendor 4K15 setting outputs BGGR, not datasheet RGGB */
 		sns_cfg->enBayerFormat[dev_num] = BAYER_FORMAT_BG;
 		break;
 	case SOI_K06_MIPI_4M_25FPS_10BIT:
@@ -830,6 +832,7 @@ CVI_S32 cvi_sns_getispattr(CVI_U32 dev_num, SENSOR_CFG_S *sensor_cfg)
 	case OV_OS08B10_MIPI_8M_30FPS_10BIT_WDR2TO1:
 	case OV_OV48B2Q_PDAF_MIPI_8M_30FPS_10BIT:
 	case OV_OV48B2Q_PDAF_MIPI_12M_30FPS_10BIT:
+	case OV_OX08D10_MIPI_8M_30FPS_10BIT:
 	case PIXELPLUS_PR2100_2M_4CH_30FPS_8BIT:
 	case GCORE_GC0308_1M_30FPS_8BIT:
 	case GCORE_GC2083_2L_MIPI_2M_30FPS_10BIT:
@@ -1283,6 +1286,11 @@ CVI_S32 cvi_sns_getsnsobj(CVI_U32 dev_num, SENSOR_CFG_S *sensor_cfg)
 	case OV_OV2736_MIPI_2M_30FPS_12BIT:
 	case OV_OV2736_MIPI_2M_30FPS_12BIT_WDR2TO1:
 		pSnsObj = &stSnsOv2736_Obj;
+		break;
+#endif
+#if defined(CONFIG_SENSOR_OV_OX08D10)
+	case OV_OX08D10_MIPI_8M_30FPS_10BIT:
+		pSnsObj = &stSnsOx08d10_Obj;
 		break;
 #endif
 #if defined(CONFIG_SENSOR_PIXELPLUS_PR2020)

@@ -9,9 +9,9 @@ module_name  := CVITEK_Sensor_Support_List
 output_file_prefix := CVITEK_Sensor_Support_List
 
 # -- 版本信息（统一管理）-------------------------------------------------
-VERSION := V2.1.4
-RELEASE_DATE := 2026-10-12
-AUTHOR := songpei.lu
+VERSION := V2.1.5
+RELEASE_DATE := 2026-11-20
+AUTHOR := li.cheng
 
 LANG := zh
 pdf_name  = $(output_file_prefix)_$(VERSION)_$(LANG).pdf

@@ -4,6 +4,9 @@
 #include "cvi_sns_ctrl.h"
 #include "imx586_cmos_ex.h"
 #include "sensor_i2c.h"
+#include <stdint.h>
+#include "imx586_i2c_burst.h"
+#include <stdio.h>
 
 static void imx586_init_setting(VI_PIPE ViPipe);
 static void imx586_linear_12M30_init(VI_PIPE ViPipe);
@@ -13,8 +16,38 @@ static void imx586_linear_2M120_init(VI_PIPE ViPipe);
 CVI_U8 imx586_i2c_addr = 0x1a;
 static int g_init_error[VI_MAX_PIPE_NUM];
 static CVI_BOOL g_init_in_progress[VI_MAX_PIPE_NUM];
+static CVI_BOOL g_initial_standby[VI_MAX_PIPE_NUM];
 const CVI_U32 imx586_addr_byte = 2;
 const CVI_U32 imx586_data_byte = 1;
+
+/* merge table writes to consecutive registers into one I2C transfer, 0 sends every register on its own */
+#ifndef IMX586_I2C_BURST
+#define IMX586_I2C_BURST 1
+#endif
+
+static imx586_burst_s g_burst[VI_MAX_PIPE_NUM];
+
+static int imx586_burst_emit(void *ctx, int addr, const unsigned char *data, unsigned int len)
+{
+	VI_PIPE ViPipe = (VI_PIPE)(intptr_t)ctx;
+	CVI_U8 i2c_dev = (CVI_U8)g_aunImx586_BusInfo[ViPipe].s8I2cDev;
+	CVI_U8 i2c_addr = (CVI_U8)g_aunImx586_AddrInfo[ViPipe].s8I2cAddr;
+
+	if (len == 1)
+		return sensor_i2c_write(ViPipe, i2c_dev, i2c_addr, (CVI_U32)addr,
+					imx586_addr_byte, data[0], imx586_data_byte);
+	return sensor_i2c_write_burst(ViPipe, i2c_dev, i2c_addr, (CVI_U32)addr,
+				      imx586_addr_byte, data, len);
+}
+
+/* send the queued table writes, keeps the first error for imx586_init() */
+static void imx586_write_flush(VI_PIPE ViPipe)
+{
+	int ret = imx586_burst_flush(&g_burst[ViPipe], imx586_burst_emit, (void *)(intptr_t)ViPipe);
+
+	if (ret < 0 && g_init_error[ViPipe] >= 0)
+		g_init_error[ViPipe] = ret;
+}
 
 int imx586_i2c_init(VI_PIPE ViPipe)
 {
@@ -24,14 +57,48 @@ int imx586_i2c_init(VI_PIPE ViPipe)
 
 int imx586_i2c_exit(VI_PIPE ViPipe)
 {
+	g_initial_standby[ViPipe] = CVI_FALSE;
 	return sensor_i2c_exit(ViPipe, (CVI_U8)g_aunImx586_BusInfo[ViPipe].s8I2cDev);
+}
+
+CVI_S32 imx586_set_init_streaming(VI_PIPE ViPipe, CVI_BOOL streaming)
+{
+	if (ViPipe < 0 || ViPipe >= VI_MAX_PIPE_NUM)
+		return CVI_FAILURE;
+	g_initial_standby[ViPipe] = !streaming;
+	return CVI_SUCCESS;
+}
+
+CVI_BOOL imx586_is_initialized(VI_PIPE ViPipe)
+{
+	if (ViPipe < 0 || ViPipe >= VI_MAX_PIPE_NUM || !g_pastImx586[ViPipe])
+		return CVI_FALSE;
+
+	return g_pastImx586[ViPipe]->bInit;
 }
 
 int imx586_read_register(VI_PIPE ViPipe, int addr)
 {
+	if (g_init_in_progress[ViPipe])
+		imx586_write_flush(ViPipe);
 	return sensor_i2c_read(ViPipe, (CVI_U8)g_aunImx586_BusInfo[ViPipe].s8I2cDev,
 							(CVI_U8)g_aunImx586_AddrInfo[ViPipe].s8I2cAddr, (CVI_U32)addr,
 							imx586_addr_byte, imx586_data_byte);
+}
+
+CVI_S32 imx586_get_streaming(VI_PIPE ViPipe, CVI_BOOL *pbStreaming)
+{
+	if (ViPipe < 0 || ViPipe >= VI_MAX_PIPE_NUM || !pbStreaming)
+		return CVI_FAILURE;
+
+	int value = imx586_read_register(ViPipe, 0x0100);
+	if (value < 0)
+		return value;
+	if (value != 0 && value != 1)
+		return CVI_FAILURE;
+
+	*pbStreaming = value == 1;
+	return CVI_SUCCESS;
 }
 
 int imx586_write_register(VI_PIPE ViPipe, int addr, int data)
@@ -41,6 +108,15 @@ int imx586_write_register(VI_PIPE ViPipe, int addr, int data)
 
 	if (g_init_in_progress[ViPipe] && g_init_error[ViPipe] < 0)
 		return g_init_error[ViPipe];
+#if IMX586_I2C_BURST
+	if (g_init_in_progress[ViPipe]) {
+		/* the table writes are queued and go out as one transfer per run of consecutive addresses */
+		ret = imx586_burst_add(&g_burst[ViPipe], addr, data, imx586_burst_emit, (void *)(intptr_t)ViPipe);
+		if (ret < 0)
+			g_init_error[ViPipe] = ret;
+		return ret;
+	}
+#endif
 	ret = sensor_i2c_write(ViPipe, (CVI_U8)g_aunImx586_BusInfo[ViPipe].s8I2cDev,
 							(CVI_U8)g_aunImx586_AddrInfo[ViPipe].s8I2cAddr, (CVI_U32)addr,
 							imx586_addr_byte, (CVI_U32)data, imx586_data_byte);
@@ -93,6 +169,8 @@ void imx586_default_reg_init(VI_PIPE ViPipe)
 {
 	CVI_U32 i;
 
+	if (g_pastImx586[ViPipe] == CVI_NULL)
+		return;
 	for (i = 0; i < g_pastImx586[ViPipe]->astSyncInfo[0].snsCfg.u32RegNum; i++) {
 		imx586_write_register(ViPipe,
 				g_pastImx586[ViPipe]->astSyncInfo[0].snsCfg.astI2cData[i].u32RegAddr,
@@ -154,18 +232,35 @@ void imx586_init(VI_PIPE ViPipe)
 {
 	CVI_U8 u8ImgMode;
 	int ret;
+	CVI_BOOL initial_streaming = !g_initial_standby[ViPipe];
 
+	if (g_pastImx586[ViPipe] == CVI_NULL)
+		g_initial_standby[ViPipe] = CVI_FALSE;
 	/* Validate initialization and streaming before reporting success. */
 	CMOS_CHECK_POINTER_VOID(g_pastImx586[ViPipe]);
 	g_pastImx586[ViPipe]->bInit = CVI_FALSE;
 	u8ImgMode = g_pastImx586[ViPipe]->u8ImgMode;
 
 	ret = imx586_probe(ViPipe);
-	if (ret != CVI_SUCCESS)
-		return;
+	if (ret != CVI_SUCCESS) {
+		CVI_TRACE_SNS(CVI_DBG_ERR, "IMX586 probe failed: pipe=%d\n", ViPipe);
+		goto out;
+	}
+
+	if (!initial_streaming) {
+		if ((u8ImgMode != IMX586_MODE_8M60 && u8ImgMode != IMX586_MODE_2M120) ||
+		    imx586_read_register(ViPipe, 0x0100) != 0) {
+			CVI_TRACE_SNS(CVI_DBG_ERR, "IMX586 standby init rejected: pipe=%d mode=%d\n", ViPipe, u8ImgMode);
+			g_init_error[ViPipe] = CVI_FAILURE;
+			imx586_i2c_exit(ViPipe);
+			goto out;
+		}
+	}
+
 	delay_ms(10);
 	g_init_error[ViPipe] = CVI_SUCCESS;
 	g_init_in_progress[ViPipe] = CVI_TRUE;
+	imx586_burst_reset(&g_burst[ViPipe]);
 	imx586_init_setting(ViPipe);
 	if (u8ImgMode == IMX586_MODE_12M30)
 		imx586_linear_12M30_init(ViPipe);
@@ -176,11 +271,12 @@ void imx586_init(VI_PIPE ViPipe)
 	else
 		g_init_error[ViPipe] = CVI_FAILURE;
 
+	imx586_write_flush(ViPipe);
 	g_init_in_progress[ViPipe] = CVI_FALSE;
 	ret = g_init_error[ViPipe];
 	if (ret == CVI_SUCCESS) {
 		ret = imx586_read_register(ViPipe, 0x0100);
-		if (ret == 1)
+		if (ret == (initial_streaming ? 1 : 0))
 			ret = CVI_SUCCESS;
 		else
 			ret = CVI_FAILURE;
@@ -189,7 +285,7 @@ void imx586_init(VI_PIPE ViPipe)
 		CVI_TRACE_SNS(CVI_DBG_ERR, "IMX586 init failed: pipe=%d, mode=%d, ret=%d\n",
 			ViPipe, u8ImgMode, ret);
 		imx586_i2c_exit(ViPipe);
-		return;
+		goto out;
 	}
 	g_pastImx586[ViPipe]->bInit = CVI_TRUE;
 	switch (u8ImgMode) {
@@ -205,6 +301,9 @@ void imx586_init(VI_PIPE ViPipe)
 	default:
 		break;
 	}
+
+out:
+	g_initial_standby[ViPipe] = CVI_FALSE;
 }
 
 static void imx586_init_setting(VI_PIPE ViPipe)
@@ -479,6 +578,7 @@ static void imx586_linear_12M30_init(VI_PIPE ViPipe)
     imx586_write_register(ViPipe, 0x4435, 0xF0);
     imx586_write_register(ViPipe, 0x0100, 0x01);// - Streaming
     imx586_default_reg_init(ViPipe);
+    imx586_write_flush(ViPipe);
 
     delay_ms(200);
     imx586_write_register(ViPipe, 0x0100, 0x01);// - Streaming
@@ -598,7 +698,8 @@ static void imx586_linear_8M60_init(VI_PIPE ViPipe)
     imx586_write_register(ViPipe, 0x4435, 0xF0);
 
     imx586_default_reg_init(ViPipe);
-    imx586_write_register(ViPipe, 0x0100, 0x01); /* Streaming */
+    if (!g_initial_standby[ViPipe])
+        imx586_write_register(ViPipe, 0x0100, 0x01);
 }
 
 static void imx586_linear_2M120_init(VI_PIPE ViPipe)
@@ -700,5 +801,6 @@ static void imx586_linear_2M120_init(VI_PIPE ViPipe)
     imx586_write_register(ViPipe, 0x4435, 0xF8);
     imx586_write_register(ViPipe, 0x0350, 0x00);
     imx586_default_reg_init(ViPipe);
-    imx586_write_register(ViPipe, 0x0100, 0x01);// - Streaming
+    if (!g_initial_standby[ViPipe])
+        imx586_write_register(ViPipe, 0x0100, 0x01);
 }
