@@ -126,7 +126,6 @@ build_config:
     - ov_ov6211
     - ov_ov7251
     - ov_og01a1b
-    - ov_ox08d10
     - ov_ov9282
     - pixelplus_pr2020
     - pixelplus_pr2100
@@ -232,7 +231,6 @@ source_file:
   - ov_ov6211/*.c ? <CONFIG_SENSOR_OV_OV6211>
   - ov_ov7251/*.c ? <CONFIG_SENSOR_OV_OV7251>
   - ov_og01a1b/*.c ? <CONFIG_SENSOR_OV_OG01A1B>
-  - ov_ox08d10/*.c ? <CONFIG_SENSOR_OV_OX08D10>
   - ov_ov9282/*.c ? <CONFIG_SENSOR_OV_OV9282>
   - pixelplus_pr2020/*.c ? <CONFIG_SENSOR_PIXELPLUS_PR2020>
   - pixelplus_pr2100/*.c ? <CONFIG_SENSOR_PIXELPLUS_PR2100>

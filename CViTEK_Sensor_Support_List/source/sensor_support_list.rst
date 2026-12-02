@@ -48,12 +48,6 @@ CVITEK Sensor Support List
      - 新增 sms_sc2336p sensor
      - songpei.lu
 
-   * - v2.1.6
-     - 2026-11-20
-     - 新增 ov_ox08d10 sensor
-     - li.cheng
-
-
 法律声明
 --------------------------------------------------
 本数据手册包含北京晶视智能科技有限公司（下称"晶视智能"）的保密信息。未经授权，禁止使用或披露本数据手册中包含的信息。如您未经授权披露全部或部分保密信息，导致晶视智能遭受任何损失或损害，您应对因之产生的损失/损害承担责任。
@@ -3069,32 +3063,6 @@ This data sheet and All information contained herein is provided "As is" without
      - 640*400
      - MIPI
      - 50
-     - Linear
-     -
-     -
-     -
-
-   * -
-     - **OX08D10**
-     - **1/1.73**
-     - **2.1 um**
-     - **16:9**
-     - **3840*2160(Max Size)**
-     - **MIPI**
-     - **30(In Max Size)**
-     - **Support WDR**
-     - **Support Fsync**
-     -
-     - **在产**
-
-   * -
-     -
-     -
-     -
-     - 16:9
-     - 3840*2160
-     - MIPI
-     - 30
      - Linear
      -
      -
